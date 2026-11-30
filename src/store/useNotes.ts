@@ -26,7 +26,12 @@ interface NotesState {
   dependencies: Dependency[];
   isLoadingNotes: boolean;
   fetchNotes: () => Promise<void>;
-  resetStore: () => void;
+  resetStore: () => Promise<void>;
+  patchNoteFields: (
+    id: string,
+    clientPatch: Partial<Note>,
+    dbPatch: Partial<DbNote>,
+  ) => void;
   handleRealtimeDependency: (payload: {
     eventType: string;
     new: any;
@@ -37,7 +42,13 @@ interface NotesState {
     new: any;
     old: any;
   }) => void;
-  
+}
+
+interface DbNote {
+  is_pinned: boolean;
+  category: string | null;
+  position: number;
+  updated_at: number;
 }
 
 export interface Note {
@@ -46,7 +57,7 @@ export interface Note {
   content: string;
   createdAt: number;
   updatedAt: number;
-  is_pinned: boolean;
+  isPinned: boolean;
   category: string | null;
   position: number;
 }
@@ -93,7 +104,7 @@ export const useNotes = create<NotesState>((set, get) => ({
           createdAt: row.created_at,
           updatedAt: row.updated_at,
           category: row.category ?? null,
-          is_pinned: row.is_pinned ?? false,
+          isPinned: row.is_pinned ?? false,
           position: row.position ?? row.created_at,
         }));
       }
@@ -138,7 +149,7 @@ export const useNotes = create<NotesState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
       position: now,
-      is_pinned: false,
+      isPinned: false,
       category: null,
     };
 
@@ -157,7 +168,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         content: newNote.content,
         created_at: newNote.createdAt,
         updated_at: newNote.updatedAt,
-        is_pinned: newNote.is_pinned ?? false,
+        isPinned: newNote.isPinned ?? false,
         category: newNote.category ?? null,
         position: newNote.position ?? newNote.createdAt,
       });
@@ -285,27 +296,68 @@ export const useNotes = create<NotesState>((set, get) => ({
     }
   },
 
-  
-  setNoteCategory(id: string, category: string | null) {
+  async patchNoteFields(
+    id: string,
+    clientPatch: Partial<Note>,
+    dbPatch: Partial<DbNote>,
+  ) {
+    const prevNote = get().notes.find((n) => n.id === id);
+    if (!prevNote) return;
+    const now = Date.now();
     set((state) => ({
       notes: state.notes.map((note: Note) =>
-        note.id === id ? { ...note, category } : note,
+        note.id === id ? { ...note, ...clientPatch, updatedAt: now } : note,
       ),
     }));
+
+    try {
+      const { error } = await supabase
+        .from("notes")
+        .update({ ...dbPatch, updated_at: now })
+        .eq("id", id);
+      if (error) {
+        set((state) => ({
+          notes: state.notes.map((note: Note) =>
+            note.id === id ? prevNote : note,
+          ),
+        }));
+      }
+    } catch (error) {
+      set((state) => ({
+        notes: state.notes.map((note: Note) =>
+          note.id === id ? prevNote : note,
+        ),
+      }));
+    }
   },
-  reorderNote(id: string, newPosition: number, newCategory?: string | null) {
-     set((state) => ({
-      notes: state.notes.map((note: Note) =>
-        note.id === id ? { ...note, category: newCategory !== undefined ? newCategory : note.category, position: newPosition } : note,
-      ),
-    }));
+
+  async setNoteCategory(id: string, category: string | null) {
+    return get().patchNoteFields(id, { category }, { category });
+  },
+
+  async reorderNote(
+    id: string,
+    newPosition: number,
+    newCategory?: string | null,
+  ) {
+    const patch = {
+      position: newPosition,
+       ...(newCategory !== undefined ? { category: newCategory } : {})
+    }
+    return get().patchNoteFields(
+      id,
+      patch,
+      patch,
+    );
   },
   togglePinNote(id: string) {
-    set((state) => ({
-      notes: state.notes.map((note: Note) =>
-        note.id === id ? { ...note, is_pinned: !note.is_pinned } : note,
-      ),
-    }));
+    const note = get().notes.find((n) => n.id === id);
+    if (!note) return;
+    return get().patchNoteFields(
+      id,
+      { isPinned: !note?.isPinned },
+      { is_pinned: !note?.isPinned },
+    );
   },
 
   // Принимает ID, удаляет заметку из массива. Если удаляемая заметка была активной — сбрасывает activeNoteId в null.
@@ -434,5 +486,4 @@ export const useNotes = create<NotesState>((set, get) => ({
       }));
     }
   },
-
 }));
