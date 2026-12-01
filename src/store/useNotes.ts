@@ -355,8 +355,8 @@ export const useNotes = create<NotesState>((set, get) => ({
     if (!note) return;
     return get().patchNoteFields(
       id,
-      { isPinned: !note?.isPinned },
-      { is_pinned: !note?.isPinned },
+      { isPinned: !note.isPinned },
+      { is_pinned: !note.isPinned },
     );
   },
 
@@ -414,6 +414,9 @@ export const useNotes = create<NotesState>((set, get) => ({
       content: incoming.content,
       createdAt: Number(incoming.created_at),
       updatedAt: Number(incoming.updated_at),
+      isPinned: incoming.is_pinned,
+      category: incoming.category,
+      position: incoming.position
     };
     const alreadyExists = get().notes.some((note) => note.id === incoming.id);
 
@@ -435,6 +438,9 @@ export const useNotes = create<NotesState>((set, get) => ({
                 title: mapped.title,
                 content: mapped.content,
                 updatedAt: mapped.updatedAt,
+                position: mapped.position,
+                category: mapped.category,
+                isPinned: mapped.isPinned,
               }
             : note,
         ),
