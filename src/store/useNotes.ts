@@ -42,6 +42,8 @@ interface NotesState {
     new: any;
     old: any;
   }) => void;
+  reorderNote(id: string, newPosition: number, newCategory?: string | null | undefined): Promise<void>;
+  togglePinNote(id: string): void;
 }
 
 interface DbNote {
@@ -168,7 +170,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         content: newNote.content,
         created_at: newNote.createdAt,
         updated_at: newNote.updatedAt,
-        isPinned: newNote.isPinned ?? false,
+        is_pinned: newNote.isPinned ?? false,
         category: newNote.category ?? null,
         position: newNote.position ?? newNote.createdAt,
       });
@@ -407,6 +409,23 @@ export const useNotes = create<NotesState>((set, get) => ({
   // Внутри должен маппить payload.new из snake_case в camelCase, игнорировать дубли при INSERT
   // и проверять incomingNote.updatedAt > localNote.updatedAt при UPDATE (защита от эхо-эффекта).
   handleRealtimeNote: (payload: { eventType: string; new: any; old: any }) => {
+
+     if (payload.eventType === "DELETE") {
+      set((state) => ({
+        activeNoteId:
+          payload.old.id === state.activeNoteId ? null : state.activeNoteId,
+        notes: state.notes.filter((note) => note.id !== payload.old.id),
+        dependencies: state.dependencies.filter(
+          (dependency) =>
+            dependency.fromNoteId !== payload.old.id &&
+            dependency.toNoteId !== payload.old.id,
+        ),
+      }));
+
+      return;
+    }
+
+
     const incoming = payload.new;
     const mapped = {
       id: incoming.id,
@@ -419,6 +438,8 @@ export const useNotes = create<NotesState>((set, get) => ({
       position: incoming.position
     };
     const alreadyExists = get().notes.some((note) => note.id === incoming.id);
+
+   
 
     if (payload.eventType === "INSERT") {
       if (alreadyExists) return;
@@ -446,18 +467,7 @@ export const useNotes = create<NotesState>((set, get) => ({
         ),
       }));
     }
-    if (payload.eventType === "DELETE") {
-      set((state) => ({
-        activeNoteId:
-          payload.old.id === state.activeNoteId ? null : state.activeNoteId,
-        notes: state.notes.filter((note) => note.id !== payload.old.id),
-        dependencies: state.dependencies.filter(
-          (dependency) =>
-            dependency.fromNoteId !== payload.old.id &&
-            dependency.toNoteId !== payload.old.id,
-        ),
-      }));
-    }
+    
   },
 
   handleRealtimeDependency: (payload: {
@@ -465,6 +475,16 @@ export const useNotes = create<NotesState>((set, get) => ({
     new: any;
     old: any;
   }) => {
+    if (payload.eventType === "DELETE") {
+      set((state) => ({
+        dependencies: state.dependencies.filter(
+          (dependency) =>
+            dependency.fromNoteId !== payload.old.from_note_id ||
+            dependency.toNoteId !== payload.old.to_note_id,
+        ),
+      }));
+    }
+
     const incoming = payload.new;
     const mapped = {
       fromNoteId: incoming.from_note_id,
@@ -482,14 +502,6 @@ export const useNotes = create<NotesState>((set, get) => ({
         dependencies: [mapped, ...state.dependencies],
       }));
     }
-    if (payload.eventType === "DELETE") {
-      set((state) => ({
-        dependencies: state.dependencies.filter(
-          (dependency) =>
-            dependency.fromNoteId !== payload.old.from_note_id ||
-            dependency.toNoteId !== payload.old.to_note_id,
-        ),
-      }));
-    }
+    
   },
 }));
