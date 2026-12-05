@@ -27,7 +27,6 @@ export function NoteEditor() {
     state.notes.find((note) => note.id === noteId),
   );
 
-  const categories = []
 
   // Экшены стора для сохранения изменений и навигации по вики-ссылкам
   const saveTitle = useNotes((state) => state.updateNoteTitle);
@@ -149,6 +148,8 @@ export function NoteEditor() {
     setPrevQuery(trigger.query);
     setSelectedIndex(0);
   }
+
+  const categories = useMemo(() => new Set(notes.map((n) => n.category)), [notes])
 
   const notesTitlesMap = useMemo(
     () => Object.fromEntries(notes.map((n) => [n.id, n.title])),
