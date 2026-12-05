@@ -1,10 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from "react";
 import { parseMarkdown } from "../utils/mdParser";
 import { useNotes, type Note } from "../store/useNotes";
 import { createPortal } from "react-dom";
 import { getLinkTriggerState } from "../utils/mdLinks";
 import { LinkAutocompletePortal } from "./LinkAutocompletePortal";
-import { getNoteStats } from './../utils/noteStats';
+import { getNoteStats } from "./../utils/noteStats";
 import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning";
 
 /**
@@ -19,6 +26,8 @@ export function NoteEditor() {
   const note = useNotes((state) =>
     state.notes.find((note) => note.id === noteId),
   );
+
+  const categories = []
 
   // Экшены стора для сохранения изменений и навигации по вики-ссылкам
   const saveTitle = useNotes((state) => state.updateNoteTitle);
@@ -41,7 +50,7 @@ export function NoteEditor() {
 
   // Вычисляемое состояние (Derived State): true, пока локальный текст отличается от сохраненного в сторе
   const [isTyping, setIsTyping] = useState(false);
-  useUnsavedChangesWarning(isTyping)
+  useUnsavedChangesWarning(isTyping);
 
   if (
     note &&
@@ -141,7 +150,10 @@ export function NoteEditor() {
     setSelectedIndex(0);
   }
 
-  const notesTitlesMap = useMemo(() => Object.fromEntries(notes.map((n) => [n.id, n.title])), [notes]);
+  const notesTitlesMap = useMemo(
+    () => Object.fromEntries(notes.map((n) => [n.id, n.title])),
+    [notes],
+  );
 
   function insertLink(targetNoteId: string, targetNoteTitle: string) {
     if (trigger.isOpen && cursorPos !== null) {
@@ -151,7 +163,8 @@ export function NoteEditor() {
         content.slice(0, trigger.startIndex) +
         `[[${safeTitle}|${targetNoteId}]]` +
         content.slice(cursorPos);
-      const nextCursor = trigger.startIndex + safeTitle.length + targetNoteId.length + 5;
+      const nextCursor =
+        trigger.startIndex + safeTitle.length + targetNoteId.length + 5;
       setContent(newText);
       setIsTyping(true);
       setCursorPos(null);
@@ -161,9 +174,8 @@ export function NoteEditor() {
       });
     }
   }
-  const noteStats = useMemo(() => getNoteStats(content), [content])
+  const noteStats = useMemo(() => getNoteStats(content), [content]);
 
-  
   function handleControlLinks(e: KeyboardEvent<HTMLTextAreaElement>): void {
     if (!trigger.isOpen) return;
 
@@ -203,18 +215,43 @@ export function NoteEditor() {
     );
   }
 
+  function handleCategoryChange(event: ChangeEvent<HTMLSelectElement, HTMLSelectElement>): void {
+    throw new Error("Function not implemented.");
+  }
+
   return (
     <>
-      <div className="flex flex-col h-full bg-slate-50 text-slate-800 font-sans antialiased relative">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 py-3 shadow-sm">
         {/* Верхняя панель редактора: поле заголовка и переключатель режимов Edit / Preview */}
         <div className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
-          <input
-            type="text"
-            placeholder="Без названия"
-            className="text-xl font-bold bg-transparent border-none outline-none focus:ring-0 w-1/2 placeholder-slate-400"
-            value={title}
-            onChange={handleChangeTitle}
-          />
+          <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+            <input
+              type="text"
+              placeholder="Без названия"
+              className="text-xl font-bold bg-transparent border-none outline-none focus:ring-0 w-full placeholder-slate-400"
+              value={title}
+              onChange={handleChangeTitle}
+            />
+
+            {/* Селектор категории (папки) */}
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <span>📁</span>
+              <select
+                value={note?.category ?? ""}
+                onChange={handleCategoryChange}
+                aria-label="Папка заметки"
+                className="bg-slate-100 hover:bg-slate-200/70 text-slate-700 font-medium rounded-md px-2 py-1 border border-transparent focus:border-indigo-300 focus:bg-white focus:outline-none transition-colors cursor-pointer max-w-[200px] truncate"
+              >
+                <option value="">Без папки</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value="__NEW__">+ Новая папка...</option>
+              </select>
+            </div>
+          </div>
 
           <div className="flex items-center bg-slate-100 p-1 rounded-xl shadow-inner border border-slate-200">
             <button
@@ -282,24 +319,25 @@ export function NoteEditor() {
                 ></textarea>
               </div>
 
-            <div className=" flex justify-between items-center pt-3 border-t border-slate-100">
-              <div className="text-slate-400 text-xs">
-                {noteStats.wordsCount} слов · {noteStats.charsCount} симв. ·  ~{noteStats.readingTimeMinutes} мин  · 🔗 {noteStats.linksCount}   
+              <div className=" flex justify-between items-center pt-3 border-t border-slate-100">
+                <div className="text-slate-400 text-xs">
+                  {noteStats.wordsCount} слов · {noteStats.charsCount} симв. · ~
+                  {noteStats.readingTimeMinutes} мин · 🔗 {noteStats.linksCount}
+                </div>
+                {/* Визуальный индикатор статуса синхронизации на базе вычисляемого isTyping */}
+                {isTyping && (
+                  <div className="flex justify-end items-center space-x-2 text-xs text-slate-400 font-mono">
+                    <span className="inline-block w-2 h-2 bg-amber-400 rounded-full animate-pulse"></span>
+                    <span>Печатает (ожидание сохранения...)</span>
+                  </div>
+                )}
+                {!isTyping && (
+                  <div className="flex justify-end items-center space-x-2 text-xs text-slate-400 font-mono">
+                    <span className="inline-block w-2 h-2 bg-green-400 rounded-full"></span>
+                    <span>Сохранено</span>
+                  </div>
+                )}
               </div>
-              {/* Визуальный индикатор статуса синхронизации на базе вычисляемого isTyping */}
-              {isTyping && (
-                <div className="flex justify-end items-center space-x-2 text-xs text-slate-400 font-mono">
-                  <span className="inline-block w-2 h-2 bg-amber-400 rounded-full animate-pulse"></span>
-                  <span>Печатает (ожидание сохранения...)</span>
-                </div>
-              )}
-              {!isTyping && (
-                <div className="flex justify-end items-center space-x-2 text-xs text-slate-400 font-mono">
-                  <span className="inline-block w-2 h-2 bg-green-400 rounded-full"></span>
-                  <span>Сохранено</span>
-                </div>
-              )}
-            </div>
             </div>
           )}
 
@@ -315,7 +353,9 @@ export function NoteEditor() {
                 [&>strong]:font-semibold [&>strong]:text-slate-600
                 [&>br]:mb-2
                 [&_button]:text-blue-500"
-              dangerouslySetInnerHTML={{ __html: parseMarkdown(content, notesTitlesMap) }}
+              dangerouslySetInnerHTML={{
+                __html: parseMarkdown(content, notesTitlesMap),
+              }}
               onClick={handlePreviewClick}
             ></div>
           )}
@@ -325,7 +365,13 @@ export function NoteEditor() {
       {trigger.isOpen &&
         document.getElementById("sidebar-link-autocomplete-slot") &&
         createPortal(
-          <LinkAutocompletePortal isOpen={trigger.isOpen} links={links} selectedIndex={selectedIndex} onSelect={insertLink} onClose={() => setCursorPos(null)}  />,
+          <LinkAutocompletePortal
+            isOpen={trigger.isOpen}
+            links={links}
+            selectedIndex={selectedIndex}
+            onSelect={insertLink}
+            onClose={() => setCursorPos(null)}
+          />,
           document.getElementById("sidebar-link-autocomplete-slot")!,
         )}
     </>

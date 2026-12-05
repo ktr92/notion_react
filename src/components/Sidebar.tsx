@@ -1,11 +1,6 @@
 // src/components/Sidebar.tsx
 
-import {
-  memo,
-  useDeferredValue,
-  useMemo,
-  useState,
-} from "react";
+import { memo, useDeferredValue, useMemo, useState, type MouseEvent } from "react";
 import { useNotes } from "../store/useNotes";
 import { supabase } from "../lib/supabase";
 
@@ -23,7 +18,7 @@ interface SidebarProps {
 export const Sidebar = memo(function Sidebar({
   currentTab,
   onChangeTab,
-  onCloseMobileMenu
+  onCloseMobileMenu,
 }: SidebarProps) {
   // Точечные селекторы Zustand: подписываемся только на нужные поля и экшены,
   // чтобы изменения в dependencies (графе связей) не вызывали ререндер сайдбара.
@@ -114,6 +109,14 @@ export const Sidebar = memo(function Sidebar({
 
   function handleQueryReset(): void {
     setSearchQuery("");
+  }
+
+  function handleTogglePin(e: MouseEvent<HTMLButtonElement, MouseEvent>, id: string): void {
+    throw new Error("Function not implemented.");
+  }
+
+  function renderNoteCard(note: any) {
+    throw new Error("Function not implemented.");
   }
 
   return (
@@ -238,6 +241,77 @@ export const Sidebar = memo(function Sidebar({
           </div>
         )}
 
+        {!isLoadingNotes && filteredNotes.length > 0 && (
+  <div className="space-y-4 pt-1">
+    {/* 1. Секция «Закреплённые» */}
+    {pinnedNotes.length > 0 && (
+      <div className="space-y-1">
+        <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <span>📌 Закреплённые</span>
+          <span className="text-slate-300">({pinnedNotes.length})</span>
+        </div>
+        <div className="space-y-1">
+          {pinnedNotes.map((note) => renderNoteCard(note))}
+        </div>
+      </div>
+    )}
+
+    {/* 2. Секции папок (категорий) */}
+    {groupedByCategory.map(([category, categoryNotes]) => {
+      const isCollapsed =
+        !deferredQuery.trim().length && Boolean(collapsedCategories[category]);
+
+      function toggleCategory(category: any): void {
+        throw new Error("Function not implemented.");
+      }
+
+      function renderNoteCard(note: any) {
+        throw new Error("Function not implemented.");
+      }
+
+      return (
+        <div key={category} className="space-y-1">
+          <button
+            type="button"
+            onClick={() => toggleCategory(category)}
+            className="w-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-700 hover:bg-slate-100/70 rounded-lg flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <span className="text-[10px] text-slate-400">
+                {isCollapsed ? "▸" : "▾"}
+              </span>
+              <span className="truncate">📁 {category}</span>
+            </span>
+            <span className="text-slate-400 font-normal">
+              {categoryNotes.length}
+            </span>
+          </button>
+
+          {!isCollapsed && (
+            <div className="space-y-1 pl-1">
+              {categoryNotes.map((note) => renderNoteCard(note))}
+            </div>
+          )}
+        </div>
+      );
+    })}
+
+    {/* 3. Секция «Без папки» */}
+    {uncategorizedNotes.length > 0 && (
+      <div className="space-y-1">
+        {(pinnedNotes.length > 0 || groupedByCategory.length > 0) && (
+          <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Без папки
+          </div>
+        )}
+        <div className="space-y-1">
+          {uncategorizedNotes.map((note) => renderNoteCard(note))}
+        </div>
+      </div>
+    )}
+  </div>
+)}
+
         {/* Реальный список заметок после завершения загрузки */}
         {!isLoadingNotes &&
           filteredNotes.map((note) => (
@@ -263,6 +337,21 @@ export const Sidebar = memo(function Sidebar({
               {/* Панель быстрых действий (копировать ID, удалить):
                   на мобильных видна всегда, на десктопе появляется при наведении */}
               <div className="flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                <button
+                  type="button"
+                  title={
+                    note.isPinned ? "Открепить заметку" : "Закрепить наверху"
+                  }
+                  className={`p-1.5 rounded hover:bg-white transition-colors ${
+                    note.isPinned
+                      ? "text-indigo-600 opacity-100"
+                      : "text-slate-400 hover:text-indigo-600"
+                  }`}
+                  onClick={(e) => handleTogglePin(e, note.id)}
+                >
+                  📌
+                </button>
+
                 {copied !== note.id ? (
                   <button
                     type="button"
