@@ -26,7 +26,7 @@ interface NotesState {
   dependencies: Dependency[];
   isLoadingNotes: boolean;
   fetchNotes: () => Promise<void>;
-  resetStore: () => Promise<void>;
+  resetStore: () => void;
   patchNoteFields: (
     id: string,
     clientPatch: Partial<Note>,
