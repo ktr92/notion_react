@@ -31,7 +31,7 @@ interface NotesState {
     id: string,
     clientPatch: Partial<Note>,
     dbPatch: Partial<DbNote>,
-  ) => void;
+  ) => Promise<void>;
   handleRealtimeDependency: (payload: {
     eventType: string;
     new: any;
@@ -42,11 +42,20 @@ interface NotesState {
     new: any;
     old: any;
   }) => void;
-  reorderNote(id: string, newPosition: number, newCategory?: string | null | undefined): Promise<void>;
-  togglePinNote(id: string): void;
+  reorderNote: (
+    id: string,
+    newPosition: number,
+    newCategory?: string | null | undefined,
+  ) => Promise<void>;
+  togglePinNote: (id: string) => Promise<void>;
+  setNoteCategory: (id: string, category: string | null) => Promise<void>;
 }
 
 interface DbNote {
+  id: string;
+  title: string;
+  content: string;
+  created_at: number;
   is_pinned: boolean;
   category: string | null;
   position: number;
@@ -67,6 +76,22 @@ export interface Note {
 export interface Dependency {
   fromNoteId: Note["id"];
   toNoteId: Note["id"];
+}
+
+function mapDbNote(incoming: DbNote) {
+  return {
+    id: incoming.id,
+    title: incoming.title,
+    content: incoming.content,
+    createdAt: Number(incoming.created_at),
+    updatedAt: Number(incoming.updated_at),
+    isPinned: Boolean(incoming.is_pinned),
+    category: incoming.category ?? null,
+    position:
+      incoming.position != null && Number.isFinite(Number(incoming.position))
+        ? Number(incoming.position)
+        : Number(incoming.created_at),
+  };
 }
 
 // Второй аргумент `get` позволяет читать актуальный снимок состояния перед мутациями (нужно для Rollback)
@@ -99,16 +124,7 @@ export const useNotes = create<NotesState>((set, get) => ({
 
       // Маппинг полей из формата PostgreSQL (snake_case) в формат TypeScript-клиента (camelCase)
       if (notes.data) {
-        formattedNotes = notes.data.map((row) => ({
-          id: row.id,
-          title: row.title,
-          content: row.content,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-          category: row.category ?? null,
-          isPinned: row.is_pinned ?? false,
-          position: row.position ?? row.created_at,
-        }));
+        formattedNotes = notes.data.map((incoming) => mapDbNote(incoming));
       }
       if (dependencies.data) {
         formattedDependencies = dependencies.data.map((row) => ({
@@ -312,24 +328,36 @@ export const useNotes = create<NotesState>((set, get) => ({
       ),
     }));
 
+    const backLog = () => {
+      set((state) => ({
+        notes: state.notes.map((note: Note) =>
+          note.id === id
+            ? {
+                ...note,
+                ...Object.fromEntries(
+                  Object.keys(clientPatch).map((k) => [
+                    k,
+                    prevNote[k as keyof Note],
+                  ]),
+                ),
+                updatedAt:
+                  note.updatedAt === now ? prevNote.updatedAt : note.updatedAt,
+              }
+            : note,
+        ),
+      }));
+    };
+
     try {
       const { error } = await supabase
         .from("notes")
         .update({ ...dbPatch, updated_at: now })
         .eq("id", id);
       if (error) {
-        set((state) => ({
-          notes: state.notes.map((note: Note) =>
-            note.id === id ? prevNote : note,
-          ),
-        }));
+        backLog();
       }
     } catch (error) {
-      set((state) => ({
-        notes: state.notes.map((note: Note) =>
-          note.id === id ? prevNote : note,
-        ),
-      }));
+      backLog();
     }
   },
 
@@ -344,18 +372,14 @@ export const useNotes = create<NotesState>((set, get) => ({
   ) {
     const patch = {
       position: newPosition,
-       ...(newCategory !== undefined ? { category: newCategory } : {})
-    }
-    return get().patchNoteFields(
-      id,
-      patch,
-      patch,
-    );
+      ...(newCategory !== undefined ? { category: newCategory } : {}),
+    };
+    return get().patchNoteFields(id, patch, patch);
   },
-  togglePinNote(id: string) {
+  async togglePinNote(id: string) {
     const note = get().notes.find((n) => n.id === id);
     if (!note) return;
-    return get().patchNoteFields(
+    return await get().patchNoteFields(
       id,
       { isPinned: !note.isPinned },
       { is_pinned: !note.isPinned },
@@ -409,8 +433,7 @@ export const useNotes = create<NotesState>((set, get) => ({
   // Внутри должен маппить payload.new из snake_case в camelCase, игнорировать дубли при INSERT
   // и проверять incomingNote.updatedAt > localNote.updatedAt при UPDATE (защита от эхо-эффекта).
   handleRealtimeNote: (payload: { eventType: string; new: any; old: any }) => {
-
-     if (payload.eventType === "DELETE") {
+    if (payload.eventType === "DELETE") {
       set((state) => ({
         activeNoteId:
           payload.old.id === state.activeNoteId ? null : state.activeNoteId,
@@ -425,21 +448,10 @@ export const useNotes = create<NotesState>((set, get) => ({
       return;
     }
 
-
     const incoming = payload.new;
-    const mapped = {
-      id: incoming.id,
-      title: incoming.title,
-      content: incoming.content,
-      createdAt: Number(incoming.created_at),
-      updatedAt: Number(incoming.updated_at),
-      isPinned: incoming.is_pinned,
-      category: incoming.category,
-      position: incoming.position
-    };
-    const alreadyExists = get().notes.some((note) => note.id === incoming.id);
+    const mapped = mapDbNote(payload.new);
 
-   
+    const alreadyExists = get().notes.some((note) => note.id === incoming.id);
 
     if (payload.eventType === "INSERT") {
       if (alreadyExists) return;
@@ -467,7 +479,6 @@ export const useNotes = create<NotesState>((set, get) => ({
         ),
       }));
     }
-    
   },
 
   handleRealtimeDependency: (payload: {
@@ -483,6 +494,8 @@ export const useNotes = create<NotesState>((set, get) => ({
             dependency.toNoteId !== payload.old.to_note_id,
         ),
       }));
+
+      return;
     }
 
     const incoming = payload.new;
@@ -502,6 +515,5 @@ export const useNotes = create<NotesState>((set, get) => ({
         dependencies: [mapped, ...state.dependencies],
       }));
     }
-    
   },
 }));
