@@ -15,7 +15,7 @@ interface NotesState {
   notes: Note[];
   activeNoteId: string | null;
   // Создает новую заметку с уникальным ID, дефолтным заголовком и пустым текстом. Добавляет её в список и сразу делает активной (activeNoteId).
-  createNote: () => void;
+  createNote: (category: string | null) => void;
   // Принимает ID заметки и переключает на неё фокус редактора.
   setActiveNoteId: (id: string) => void;
   // Принимает ID и новую строку. Находит нужную заметку, обновляет ей заголовок и поле updatedAt.
@@ -146,7 +146,7 @@ export const useNotes = create<NotesState>((set, get) => ({
   },
 
   // Создает новую заметку с уникальным ID, дефолтным заголовком и пустым текстом. Добавляет её в список и сразу делает активной (activeNoteId).
-  createNote: async () => {
+  createNote: async (category: string | null = null) => {
     // Достаем сессию из памяти браузера (быстрее, чем сетевой getUser) для получения user_id
     const {
       data: { session },
@@ -160,16 +160,16 @@ export const useNotes = create<NotesState>((set, get) => ({
     // 1. Снимок (Snapshot) текущего состояния для отката в случае сбоя сети
     const prevNotes = get().notes;
     const prevActiveId = get().activeNoteId;
-
+    const targetCategory = category?.trim() || null;
     const newNote = {
       id,
       title: "",
       content: "",
       createdAt: now,
       updatedAt: now,
-      position: getNextTopPosition(prevNotes),
+      position: getNextTopPosition(prevNotes, targetCategory),
       isPinned: false,
-      category: null,
+      category: targetCategory,
     };
 
     // 2. Optimistic UI: мгновенно добавляем карточку в стор и переключаем фокус (0 мс)

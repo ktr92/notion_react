@@ -162,7 +162,7 @@ export const KnowledgeGraph = function ({
 
   return (
     <>
-      <div className="relative w-full h-full overflow-hidden bg-slate-50 select-none ">
+      <div className="relative w-full h-full overflow-hidden bg-slate-50 select-none p-3 md:p-6">
         <div>Без связей: {stats.orphans.length}</div>
         <div>🔥 Топ-связи: {stats.topHubs.map((h, idx) => `${idx + 1}. ${h.note.title} (${h.connectionsCount}) `)}</div>
          
@@ -195,7 +195,7 @@ export const KnowledgeGraph = function ({
         {notes.map((note) => (
           <div
             key={note.id}
-            className="absolute top-0 left-0 w-40 h-12 bg-white border border-slate-200 rounded-xl shadow-sm px-3 flex items-center justify-center text-sm font-medium text-slate-700 truncate cursor-grab active:cursor-grabbing hover:border-indigo-400 transition-colors z-10 touch-none"
+            className="absolute top-0 left-0 w-40 min-h-10 bg-white border border-slate-200 rounded-xl shadow-sm px-3 flex items-center justify-center text-xs font-medium text-slate-700  cursor-grab active:cursor-grabbing hover:border-indigo-400 transition-colors z-10 touch-none"
             style={{
               transform: `translate3d(${coordsRef.current[note.id].x}px, ${coordsRef.current[note.id].y}px, 0)`,
             }}

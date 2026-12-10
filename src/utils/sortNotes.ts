@@ -1,4 +1,5 @@
 import type { Note } from "../store/useNotes";
+import { normalizeCategoryKey } from "./groupNotes";
 
 export function compareNotes(a: Note, b: Note) {
   if (a.position - b.position === 0) {
@@ -13,9 +14,9 @@ export function compareNotes(a: Note, b: Note) {
   }
 }
 
-export function getNextTopPosition(notes: Note[]) {
+export function getNextTopPosition(notes: Note[], category: string | null) {
   const filtered = notes.filter(
-    (note) => !note.isPinned && note.category === null,
+    (note) => !note.isPinned && normalizeCategoryKey(note.category) === normalizeCategoryKey(category),
   );
   if (!filtered.length) return 0;
   let min = filtered[0].position;

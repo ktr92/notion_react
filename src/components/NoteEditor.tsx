@@ -207,7 +207,7 @@ export function NoteEditor() {
     <>
       <div className="flex flex-col h-full bg-slate-50 text-slate-800 font-sans antialiased relative">
         {/* Верхняя панель редактора: поле заголовка и переключатель режимов Edit / Preview */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3 shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 md:px-6 py-3 shadow-sm">
           <input
             type="text"
             placeholder="Без названия"
@@ -267,9 +267,9 @@ export function NoteEditor() {
         </div>
 
         {/* Основная рабочая область редактора */}
-        <div className="flex-1 flex flex-col min-h-0 bg-white m-4 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="flex-1 flex flex-col min-h-0 bg-white m-2 md:m-4 rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           {mode === "Edit" && (
-            <div className="flex-1 flex flex-col p-6 min-h-0">
+            <div className="flex-1 flex flex-col p-3 md:p-6 min-h-0">
               <div className="relative flex-1 flex flex-col min-h-0">
                 <textarea
                   value={content}
@@ -278,7 +278,7 @@ export function NoteEditor() {
                   onKeyDown={(e) => handleControlLinks(e)}
                   ref={textareaRef}
                   placeholder="Начните писать здесь в формате Markdown..."
-                  className="flex-1 w-full resize-none border-none outline-none focus:ring-0 p-0 text-slate-700 font-mono text-base leading-relaxed placeholder-slate-400 focus:outline-none"
+                  className="flex-1 w-full resize-none border-none outline-none focus:ring-0 p-0 text-slate-700 font-mono text-[13px]  md:text-base leading-relaxed placeholder-slate-400 focus:outline-none"
                 ></textarea>
               </div>
 
@@ -307,13 +307,13 @@ export function NoteEditor() {
               Стилизация дочерних тегов (h1-h3, strong, button) задана через произвольные селекторы Tailwind [&>tag]. */}
           {mode === "Preview" && (
             <div
-              className="flex-1 overflow-y-auto p-8 text-slate-600 leading-relaxed space-y-4
-                [&>h1]:text-3xl [&>h1]:font-bold [&>h1]:text-slate-600 [&>h1]:mt-0 [&>h1]:mb-4 [&>h1]:border-b [&>h1]:pb-2
-                [&>h2]:text-2xl [&>h2]:font-bold [&>h2]:text-slate-600 [&>h2]:mt-0 [&>h2]:mb-3
-                [&>h3]:text-xl [&>h3]:font-semibold [&>h3]:text-slate-600 [&>h3]:mt-0 [&>h3]:mb-2
-                [&>p]:mb-3
+              className="flex-1 overflow-y-auto p-3 md:p-8 text-slate-600 leading-relaxed space-y-4 text-sm md:text-base
+                [&>h1]:md:text-3xl [&>h1]:font-bold [&>h1]:text-slate-600 [&>h1]:mt-0 [&>h1]:mb-4 [&>h1]:border-b [&>h1]:pb-2
+                [&>h2]:md:text-2xl [&>h2]:font-bold [&>h2]:text-slate-600 [&>h2]:mt-0 [&>h2]:mb-3
+                [&>h3]:md:text-xl [&>h3]:font-semibold [&>h3]:text-slate-600 [&>h3]:mt-0 [&>h3]:mb-2
+                [&>p]:mb-3 
                 [&>strong]:font-semibold [&>strong]:text-slate-600
-                [&>br]:mb-2
+                [&>br]:md:mb-2 [&>br]:mb-1
                 [&_button]:text-blue-500"
               dangerouslySetInnerHTML={{ __html: parseMarkdown(content, notesTitlesMap) }}
               onClick={handlePreviewClick}
