@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { extractLinks } from "../utils/mdLinks";
 import { supabase } from "../lib/supabase";
+import { getNextTopPosition } from "../utils/sortNotes";
 
 /**
  * Контракт глобального Zustand-стора заметок.
@@ -166,7 +167,7 @@ export const useNotes = create<NotesState>((set, get) => ({
       content: "",
       createdAt: now,
       updatedAt: now,
-      position: now,
+      position: getNextTopPosition(prevNotes),
       isPinned: false,
       category: null,
     };

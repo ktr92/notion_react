@@ -1,13 +1,26 @@
-// src/components/Sidebar.tsx
-
 import {
   memo,
   useDeferredValue,
   useMemo,
   useState,
 } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useNotes } from "../store/useNotes";
 import { supabase } from "../lib/supabase";
+import { calcDropPosition, compareNotes } from "../utils/sortNotes";
 
 interface SidebarProps {
   currentTab: "editor" | "graph";
@@ -15,47 +28,120 @@ interface SidebarProps {
   onCloseMobileMenu?: () => void;
 }
 
-/**
- * Боковая панель навигации и списка заметок.
- * Обернута в React.memo: компонент не будет лишний раз перерисовываться,
- * если в App.tsx изменится состояние, не влияющее на currentTab или onChangeTab.
- */
+function SortableNoteRow({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id, disabled });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`flex items-center gap-1 ${isDragging ? "opacity-60 z-10" : ""}`}
+    >
+      {!disabled && (
+        <button
+          type="button"
+          aria-label="Переместить заметку"
+          onClick={(e) => e.stopPropagation()}
+          className="px-1 py-2 text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none shrink-0"
+          {...attributes}
+          {...listeners}
+        >
+          ⋮⋮
+        </button>
+      )}
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
 export const Sidebar = memo(function Sidebar({
   currentTab,
   onChangeTab,
-  onCloseMobileMenu
+  onCloseMobileMenu,
 }: SidebarProps) {
-  // Точечные селекторы Zustand: подписываемся только на нужные поля и экшены,
-  // чтобы изменения в dependencies (графе связей) не вызывали ререндер сайдбара.
   const notes = useNotes((state) => state.notes);
   const deleteNote = useNotes((state) => state.deleteNote);
   const activeNodeId = useNotes((state) => state.activeNoteId);
   const setActiveNoteId = useNotes((state) => state.setActiveNoteId);
   const createNote = useNotes((state) => state.createNote);
+  const reorderNote = useNotes((state) => state.reorderNote);
   const isLoadingNotes = useNotes((state) => state.isLoadingNotes);
 
-  // Хранит ID заметки, чью ссылку только что скопировали (для смены иконки 📋 -> ✅ на 1.5 сек)
   const [copied, setCopied] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const deferredQuery = useDeferredValue(searchQuery);
 
-  // Копирует UUID заметки в буфер обмена для вставки вики-ссылок [[ID]]
+  const isSearchActive = searchQuery.trim().length > 0;
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 },
+    }),
+  );
+
+  const filteredNotes = useMemo(() => {
+    const query = deferredQuery.trim().toLowerCase();
+    const list = query.length
+      ? notes.filter(
+          (note) =>
+            note.title.toLowerCase().includes(query) ||
+            note.content.toLowerCase().includes(query),
+        )
+      : [...notes];
+
+    return list.sort(compareNotes);
+  }, [notes, deferredQuery]);
+
+  const noteIds = useMemo(
+    () => filteredNotes.map((note) => note.id),
+    [filteredNotes],
+  );
+
+  function handleDragEnd(event: DragEndEvent): void {
+    if (isSearchActive) return;
+
+    const activeId = String(event.active.id);
+    const overId = event.over ? String(event.over.id) : null;
+    const newPosition = calcDropPosition(filteredNotes, activeId, overId);
+
+    if (newPosition === null) return;
+    void reorderNote(activeId, newPosition);
+  }
+
   async function handleCopyNoteId(
     event: React.MouseEvent<HTMLButtonElement, MouseEvent>,
     id: string,
   ): Promise<void> {
-    // Обязательно останавливаем всплытие (stopPropagation), иначе клик по кнопке
-    // провалится в родительскую карточку и переключит активную заметку.
     event.stopPropagation();
     await navigator.clipboard.writeText(id);
     setCopied(id);
     setTimeout(() => setCopied(""), 1500);
   }
 
-  // Удаление заметки по клику на корзину
   function handleRemoveNote(
     event: React.MouseEvent<HTMLButtonElement, MouseEvent>,
     id: string,
   ): void {
-    // Останавливаем всплытие, чтобы не открыть удаляемую заметку в редакторе
     event.stopPropagation();
     deleteNote(id);
   }
@@ -70,7 +156,6 @@ export const Sidebar = memo(function Sidebar({
     onCloseMobileMenu?.();
   }
 
-  // Выбор заметки из списка: делаем её активной и принудительно открываем вкладку редактора
   function handleNoteClick(
     event: React.MouseEvent<HTMLDivElement, MouseEvent>,
     id: string,
@@ -81,32 +166,15 @@ export const Sidebar = memo(function Sidebar({
     onCloseMobileMenu?.();
   }
 
-  // Создание новой заметки (оптимистично добавляется в стор и сразу открывается в редакторе)
   function handleCreate(): void {
     onChangeTab("editor");
     createNote();
     onCloseMobileMenu?.();
   }
 
-  // Выход из аккаунта: Supabase удалит токен сессии, а слушатель onAuthStateChange
-  // в App.tsx поймает это событие и автоматически вернет экран логина <Auth />.
   async function handleLogout() {
     await supabase.auth.signOut();
   }
-
-  const [searchQuery, setSearchQuery] = useState("");
-  const deferredQuery = useDeferredValue(searchQuery);
-
-  const filteredNotes = useMemo(() => {
-    const query = deferredQuery.trim().toLowerCase();
-    return query.length
-      ? notes.filter(
-          (note) =>
-            note.title.toLowerCase().includes(query) ||
-            note.content.toLowerCase().includes(query),
-        )
-      : notes;
-  }, [notes, deferredQuery]);
 
   function handleQueryChange(e: React.ChangeEvent<HTMLInputElement>): void {
     setSearchQuery(e.target.value);
@@ -118,7 +186,6 @@ export const Sidebar = memo(function Sidebar({
 
   return (
     <div className="w-full flex-1 bg-white flex flex-col h-full select-none relative">
-      {/* Шапка сайдбара с кнопкой создания новой заметки и кнопкой закрытия на мобильных */}
       <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
         <span className="font-bold text-slate-700 tracking-tight truncate">
           Мои заметки
@@ -142,7 +209,6 @@ export const Sidebar = memo(function Sidebar({
         </div>
       </div>
 
-      {/* Переключатель экранов (Редактор / Граф связей) */}
       <div className="p-3 border-b border-slate-100">
         <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
           <button
@@ -170,10 +236,8 @@ export const Sidebar = memo(function Sidebar({
         </div>
       </div>
 
-      {/* Слот для портала автокомплита вики-ссылок из NoteEditor */}
       <div id="sidebar-link-autocomplete-slot" />
 
-      {/* Поле поиска */}
       <div className="px-3 pt-3">
         <div className="relative">
           <svg
@@ -210,13 +274,11 @@ export const Sidebar = memo(function Sidebar({
         </div>
       </div>
 
-      {/* Прокручиваемая область списка заметок */}
       <div
         className={`flex-1 overflow-y-auto p-2 space-y-1 transition-opacity duration-150 ${
           searchQuery !== deferredQuery ? "opacity-60" : "opacity-100"
         }`}
       >
-        {/* Точечный скелетон загрузки (Progressive Loading) */}
         {isLoadingNotes && (
           <div className="space-y-2.5 pt-2">
             {[1, 2, 3, 4, 5].map((item) => (
@@ -231,72 +293,84 @@ export const Sidebar = memo(function Sidebar({
           </div>
         )}
 
-        {/* Заглушка при пустом поиске */}
         {!isLoadingNotes && !!searchQuery.length && !filteredNotes.length && (
           <div className="px-2.5 py-4 text-center opacity-50 text-sm">
             Ничего не найдено
           </div>
         )}
 
-        {/* Реальный список заметок после завершения загрузки */}
-        {!isLoadingNotes &&
-          filteredNotes.map((note) => (
-            <div
-              className={`group flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-colors ${
-                activeNodeId === note.id
-                  ? "bg-indigo-50/80 border-indigo-200"
-                  : "border-transparent hover:bg-slate-50"
-              }`}
-              key={note.id}
-              data-note-id={note.id}
-              onClick={(e) => handleNoteClick(e, note.id)}
+        {!isLoadingNotes && (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDragEnd}
+          >
+            <SortableContext
+              items={noteIds}
+              strategy={verticalListSortingStrategy}
             >
-              <div className="min-w-0 flex-1 pr-2">
-                <div className="text-sm font-medium text-slate-800 truncate">
-                  {note.title}
-                </div>
-                <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
-                  ID: {note.id}
-                </div>
-              </div>
-
-              {/* Панель быстрых действий (копировать ID, удалить):
-                  на мобильных видна всегда, на десктопе появляется при наведении */}
-              <div className="flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                {copied !== note.id ? (
-                  <button
-                    type="button"
-                    title="Скопировать ID для ссылки"
-                    className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
-                    onClick={(e) => handleCopyNoteId(e, note.id)}
-                  >
-                    📋
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    title="Скопировано"
-                    className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
-                    onClick={(e) => handleCopyNoteId(e, note.id)}
-                  >
-                    ✅
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  title="Удалить заметку"
-                  className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-white transition-colors"
-                  onClick={(e) => handleRemoveNote(e, note.id)}
+              {filteredNotes.map((note) => (
+                <SortableNoteRow
+                  key={note.id}
+                  id={note.id}
+                  disabled={isSearchActive}
                 >
-                  🗑️
-                </button>
-              </div>
-            </div>
-          ))}
+                  <div
+                    className={`group flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      activeNodeId === note.id
+                        ? "bg-indigo-50/80 border-indigo-200"
+                        : "border-transparent hover:bg-slate-50"
+                    }`}
+                    data-note-id={note.id}
+                    onClick={(e) => handleNoteClick(e, note.id)}
+                  >
+                    <div className="min-w-0 flex-1 pr-2">
+                      <div className="text-sm font-medium text-slate-800 truncate">
+                        {note.title}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
+                        ID: {note.id}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                      {copied !== note.id ? (
+                        <button
+                          type="button"
+                          title="Скопировать ID для ссылки"
+                          className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
+                          onClick={(e) => handleCopyNoteId(e, note.id)}
+                        >
+                          📋
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Скопировано"
+                          className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
+                          onClick={(e) => handleCopyNoteId(e, note.id)}
+                        >
+                          ✅
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        title="Удалить заметку"
+                        className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-white transition-colors"
+                        onClick={(e) => handleRemoveNote(e, note.id)}
+                      >
+                        🗑️
+                      </button>
+                    </div>
+                  </div>
+                </SortableNoteRow>
+              ))}
+            </SortableContext>
+          </DndContext>
+        )}
       </div>
 
-      {/* Футер боковой панели с кнопкой выхода из аккаунта */}
       <div className="p-3 border-t border-slate-100 mt-auto">
         <button
           type="button"
