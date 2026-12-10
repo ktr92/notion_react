@@ -96,6 +96,9 @@ export const Sidebar = memo(function Sidebar({
   const isLoadingNotes = useNotes((state) => state.isLoadingNotes);
 
   const [copied, setCopied] = useState("");
+  const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(
+    null,
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const deferredQuery = useDeferredValue(searchQuery);
 
@@ -192,12 +195,28 @@ export const Sidebar = memo(function Sidebar({
     setTimeout(() => setCopied(""), 1500);
   }
 
-  function handleRemoveNote(
+  function handleRequestRemoveNote(
     event: React.MouseEvent<HTMLButtonElement, MouseEvent>,
     id: string,
   ): void {
     event.stopPropagation();
+    setPendingDeleteNoteId(id);
+  }
+
+  function handleConfirmRemoveNote(
+    event: React.MouseEvent<HTMLButtonElement, MouseEvent>,
+    id: string,
+  ): void {
+    event.stopPropagation();
+    setPendingDeleteNoteId((prev) => (prev === id ? null : prev));
     deleteNote(id);
+  }
+
+  function handleCancelRemoveNote(
+    event: React.MouseEvent<HTMLButtonElement, MouseEvent>,
+  ): void {
+    event.stopPropagation();
+    setPendingDeleteNoteId(null);
   }
 
   function handleClickEditor(): void {
@@ -215,6 +234,7 @@ export const Sidebar = memo(function Sidebar({
     id: string,
   ): void {
     event.stopPropagation();
+    setPendingDeleteNoteId(null);
     setActiveNoteId(id);
     onChangeTab("editor");
     onCloseMobileMenu?.();
@@ -230,6 +250,7 @@ export const Sidebar = memo(function Sidebar({
         return next;
       });
     }
+    setPendingDeleteNoteId(null);
     onChangeTab("editor");
     createNote(category);
     onCloseMobileMenu?.();
@@ -330,14 +351,21 @@ export const Sidebar = memo(function Sidebar({
     const selectValue = noteKey
       ? (canonicalFolderNameByKey.get(noteKey) ?? note.category ?? "")
       : "";
+    const isConfirmingDelete = pendingDeleteNoteId === note.id;
 
     return (
-      <SortableNoteRow key={note.id} id={note.id} disabled={isSearchActive}>
+      <SortableNoteRow
+        key={note.id}
+        id={note.id}
+        disabled={isSearchActive || isConfirmingDelete}
+      >
         <div
-          className={`group flex items-center justify-between p-1 rounded-xl border cursor-pointer transition-colors ${
-            activeNodeId === note.id
-              ? "bg-indigo-50/80 border-indigo-200"
-              : "border-transparent hover:bg-slate-50"
+          className={`group flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-colors ${
+            isConfirmingDelete
+              ? "bg-red-50/70 border-red-200"
+              : activeNodeId === note.id
+                ? "bg-indigo-50/80 border-indigo-200"
+                : "border-transparent hover:bg-slate-50"
           }`}
           data-note-id={note.id}
           onClick={(e) => handleNoteClick(e, note.id)}
@@ -346,58 +374,85 @@ export const Sidebar = memo(function Sidebar({
             <div className="text-sm font-medium text-slate-800 truncate">
               {note.title || "Без названия"}
             </div>
-            <div className="mt-1 flex items-center gap-2">
-              <span className="text-[11px] font-mono text-slate-400 truncate">
-                ID: {note.id}
-              </span>
-              <select
-                aria-label="Папка заметки"
-                value={selectValue}
-                onClick={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) => handleCategoryChange(note, e.target.value)}
-                className="max-w-[120px] text-[11px] bg-slate-100 text-slate-600 rounded px-1.5 py-0.5 border border-transparent focus:border-indigo-300 focus:bg-white focus:outline-none shrink-0"
-              >
-                <option value="">Без папки</option>
-                {allFolderOptions.map((folder: NoteFolderGroup) => (
-                  <option key={folder.name} value={folder.name}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
-            {copied !== note.id ? (
-              <button
-                type="button"
-                title="Скопировать ID для ссылки"
-                className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
-                onClick={(e) => handleCopyNoteId(e, note.id)}
-              >
-                📋
-              </button>
+            {isConfirmingDelete ? (
+              <div className="mt-1 text-[11px] text-red-600">
+                Удалить заметку?
+              </div>
             ) : (
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-[11px] font-mono text-slate-400 truncate">
+                  ID: {note.id}
+                </span>
+                <select
+                  aria-label="Папка заметки"
+                  value={selectValue}
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onChange={(e) => handleCategoryChange(note, e.target.value)}
+                  className="max-w-[120px] text-[11px] bg-slate-100 text-slate-600 rounded px-1.5 py-0.5 border border-transparent focus:border-indigo-300 focus:bg-white focus:outline-none shrink-0"
+                >
+                  <option value="">Без папки</option>
+                  {allFolderOptions.map((folder: NoteFolderGroup) => (
+                    <option key={folder.name} value={folder.name}>
+                      {folder.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {isConfirmingDelete ? (
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                title="Скопировано"
-                className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
-                onClick={(e) => handleCopyNoteId(e, note.id)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => handleConfirmRemoveNote(e, note.id)}
+                className="px-2 py-1 text-[11px] font-medium bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors cursor-pointer"
               >
-                ✅
+                Удалить
               </button>
-            )}
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={handleCancelRemoveNote}
+                className="px-2 py-1 text-[11px] font-medium bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Отмена
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
+              {copied !== note.id ? (
+                <button
+                  type="button"
+                  title="Скопировать ID для ссылки"
+                  className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
+                  onClick={(e) => handleCopyNoteId(e, note.id)}
+                >
+                  📋
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  title="Скопировано"
+                  className="p-1.5 text-slate-400 hover:text-indigo-600 rounded hover:bg-white transition-colors"
+                  onClick={(e) => handleCopyNoteId(e, note.id)}
+                >
+                  ✅
+                </button>
+              )}
 
-            <button
-              type="button"
-              title="Удалить заметку"
-              className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-white transition-colors"
-              onClick={(e) => handleRemoveNote(e, note.id)}
-            >
-              🗑️
-            </button>
-          </div>
+              <button
+                type="button"
+                title="Удалить заметку"
+                className="p-1.5 text-slate-400 hover:text-red-600 rounded hover:bg-white transition-colors"
+                onClick={(e) => handleRequestRemoveNote(e, note.id)}
+              >
+                🗑️
+              </button>
+            </div>
+          )}
         </div>
       </SortableNoteRow>
     );
